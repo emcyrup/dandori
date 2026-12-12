@@ -24,7 +24,7 @@
 
   var $ = function (id) { return document.getElementById(id); };
   var yen = function (n) { return "¥" + (n || 0).toLocaleString("ja-JP"); };
-  function ymd(d) { return d.toISOString().slice(0, 10); }
+  function ymd(d) { var t = new Date(d.getTime() - d.getTimezoneOffset() * 60000); return t.toISOString().slice(0, 10); }  // その土地の日付（UTC にずれない）
 
   function toast(msg, kind) {
     var el = document.createElement("div");

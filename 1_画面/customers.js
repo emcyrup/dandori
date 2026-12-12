@@ -38,7 +38,7 @@
     if (onReady) onReady(root);
   }
   function closeModal() { $("modalRoot").innerHTML = ""; }
-  function ymd(d) { return d.toISOString().slice(0, 10); }
+  function ymd(d) { var t = new Date(d.getTime() - d.getTimezoneOffset() * 60000); return t.toISOString().slice(0, 10); }  // その土地の日付（UTC にずれない）
   var PREF = { line: "LINE", tel: "電話", none: "連絡しない" };
   var KIND = { line: "LINE", tel: "電話", mail: "メール", visit: "来店時", other: "その他" };
   var RES = { sent: "送った", replied: "返信あり", booked: "予約になった",

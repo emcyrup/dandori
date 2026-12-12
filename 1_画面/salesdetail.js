@@ -64,7 +64,7 @@
             "<div class='row' style='justify-content:space-between;flex-wrap:wrap;gap:6px'>" +
               "<div><span style='font-weight:700'>" + esc(v.table_no || "—") + "</span>　" + esc(v.guest || "") + "　" + v.head_count + "名　" +
                 "<span style='color:var(--muted);font-size:12px'>" + hm(v.entered_at) + "〜" + hm(v.closed_at) +
-                "　" + esc(v.casts || "") + "</span>" +
+                "　" + (v.casts ? "指名：" + esc(v.casts) : "フリー卓") + "</span>" +
                 (v.status === "open" ? " <span class='tag open'>会計前</span>" : "") + "</div>" +
               "<div style='font-weight:700'>" + yen(v.total) + " <span style='color:var(--muted);font-size:11px;font-weight:400'>▾ 明細</span></div>" +
             "</div></summary>" +

@@ -77,7 +77,7 @@
   }
 
   function closeModal() { $("modalRoot").innerHTML = ""; }
-  function ymd(d) { return d.toISOString().slice(0, 10); }
+  function ymd(d) { var t = new Date(d.getTime() - d.getTimezoneOffset() * 60000); return t.toISOString().slice(0, 10); }  // その土地の日付（UTC にずれない）
 
   /* ------------------------------------------------------------ ログイン */
 
@@ -167,6 +167,13 @@
       if (!$("pFrom").value) {
         $("pFrom").value = ymd(new Date(t.getFullYear(), t.getMonth(), 1));
         $("pTo").value = ymd(t);
+      }
+      /*  売上の画面から「payroll.html#cast=…&from=…&to=…」で来たら、その人の内訳を開く */
+      var hc = /cast=([0-9a-f-]{36})&from=(\d{4}-\d{2}-\d{2})&to=(\d{4}-\d{2}-\d{2})/.exec(location.hash || "");
+      if (hc) {
+        var who = S.casts.filter(function (x) { return x.id === hc[1]; })[0];
+        try { history.replaceState(null, "", location.pathname); } catch (e) {}
+        if (who) { $("pFrom").value = hc[2]; $("pTo").value = hc[3]; switchView("attend"); showDetail(who.id, who.name, hc[2], hc[3]); return; }
       }
       switchView("attend");
     });
@@ -439,9 +446,6 @@
             '<button class="btn ghost" data-pay="' + c.id + '">日払い</button>' +
             '<button class="btn ghost" data-adj="' + c.id + '">手当・控除</button>' +
             '<button class="btn ghost" data-fix="' + c.id + '">修正</button>' +
-            (S.store.in10_amount > 0
-              ? '<button class="btn ' + (a && a.in10 ? "primary" : "ghost") + '" data-in10="' + c.id + '" title="10時IN（' +
-                yen(S.store.in10_amount) + '）">' + (a && a.in10 ? "✓ " : "") + "10時IN</button>" : "") +
           "</span></div>";
       }).join("");
 
@@ -450,14 +454,6 @@
       bind("[data-pay]", "pay", payoutDialog);
       bind("[data-adj]", "adj", adjustDialog);
       bind("[data-fix]", "fix", function (id) { attendDialog(id, att[id]); });
-      bind("[data-in10]", "in10", function (id) {
-        var on = !(att[id] && att[id].in10);
-        sb.rpc("night_attendance_in10", { p_cast: id, p_date: d, p_on: on }).then(function (q) {
-          if (q.error) { fail(q.error); return; }
-          toast(on ? "10時IN を付けました" : "10時IN を外しました", "ok");
-          loadAttendance();
-        });
-      });
     });
   }
 
@@ -718,12 +714,37 @@
         line("日払い済み", r.advance, true) +
         "<div class='grand'><span>差引支給額</span><span class='mono'>" + yen(r.net_amount) + "</span></div>" +
       "</div>" +
+      "<h3 style='font-size:13px;color:var(--muted);margin:16px 0 6px'>日ごとの勤務</h3>" +
+      "<div class='scroll'><table class='list' id='slipDays' style='font-size:12.5px'><tr><td style='color:var(--muted)'>読みこんでいます…</td></tr></table></div>" +
       '<div class="row" style="margin-top:16px">' +
         '<button class="btn ghost" id="m_print">印刷</button>' +
+        '<button class="btn ghost" id="m_detail">くわしい内訳</button>' +
         '<button class="btn primary" id="m_close" style="flex:1">閉じる</button></div>',
       function (root) {
         root.querySelector("#m_close").addEventListener("click", closeModal);
         root.querySelector("#m_print").addEventListener("click", function () { window.print(); });
+        root.querySelector("#m_detail").addEventListener("click", function () { showDetail(castId, r.cast_name, f, t); });
+        sb.rpc("night_payroll_daily", { p_cast: castId, p_from: f, p_to: t }).then(function (q) {
+          var tb = root.querySelector("#slipDays");
+          if (!tb) return;
+          if (q.error) { tb.innerHTML = "<tr><td>" + esc(q.error.message) + "</td></tr>"; return; }
+          var days = (q.data || []).filter(function (x) { return x.clock_in_hm || x.work_minutes || x.sales || x.back_amount || x.allowance; });
+          if (!days.length) { tb.innerHTML = "<tr><td style='color:var(--muted)'>この期間の出勤はありません。</td></tr>"; return; }
+          var tot = 0;
+          tb.innerHTML = "<tr><th>日</th><th>出勤</th><th>退勤</th><th class='num'>勤務時間</th>" +
+            "<th class='num'>売上</th><th class='num'>バック</th><th class='num'>手当</th></tr>" +
+            days.map(function (x) {
+              tot += x.work_minutes || 0;
+              var md = String(x.business_date).slice(5).replace("-", "/");
+              return "<tr><td><a href='sales.html#day=" + x.business_date + "' title='この日の売上の詳細'>" + md + "（" + x.weekday + "）</a></td>" +
+                "<td>" + (x.clock_in_hm || "—") + "</td><td>" + (x.clock_out_hm || "—") + "</td>" +
+                "<td class='num'>" + (x.work_minutes ? hm(x.work_minutes) : "—") + "</td>" +
+                "<td class='num'>" + (x.sales ? yen(x.sales) : "—") + "</td>" +
+                "<td class='num'>" + (x.back_amount ? yen(x.back_amount) : "—") + "</td>" +
+                "<td class='num'>" + (x.allowance ? yen(x.allowance) : "—") + "</td></tr>";
+            }).join("") +
+            "<tr style='font-weight:700'><td>合計</td><td></td><td></td><td class='num'>" + hm(tot) + "</td><td></td><td></td><td></td></tr>";
+        });
       }
     );
   }
@@ -894,7 +915,7 @@
           (r2.wage != null ? r2.wage : "") + '"></div></div>' +
       '<div class="field"><label>達成率スライド（達成率% ／ 時給 ／ バック下限%）</label>' +
         '<div style="color:var(--muted);font-size:11.5px;margin-bottom:6px">達成率 ＝ 個人売上 ÷（基本時給 × 勤務時間' +
-        (payBase ? " ＋ バック ＋ 手当 ＋ 同伴 ＋ 10時IN" : "") + '）。' +
+        (payBase ? " ＋ バック ＋ 手当（22時IN など）＋ 同伴" : "") + '）。' +
         'バック下限は、達成したときにバック率を少なくともその%にします（空欄なら時給だけ）</div>' +
         ratioRows +
         '<div class="row" style="margin-top:4px;align-items:center"><span style="font-size:12.5px">達成率</span>' +

@@ -243,6 +243,13 @@
 
   function loadHall() {
     if (!S.store) return;
+    /*  「今日の売上の詳細」：営業日（切替時刻より前なら前日）の売上の詳細へ */
+    var tl = $("todaySalesLink");
+    if (tl) {
+      var cut = String(S.store.day_cutoff || "05:00").split(":"), now = new Date(), bd = new Date(now);
+      if (now.getHours() < Number(cut[0]) || (now.getHours() === Number(cut[0]) && now.getMinutes() < Number(cut[1] || 0))) bd.setDate(bd.getDate() - 1);
+      tl.href = "sales.html#day=" + new Date(bd.getTime() - bd.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+    }
     sb.from("v_open_visit").select("*").eq("store_id", S.store.id).order("entered_at")
       .then(function (q) {
         if (q.error) { fail(q.error); return; }
@@ -293,7 +300,7 @@
 
   function openVisitDialog() {
     var picked = null;      // えらんだ既存のお客様
-    var seats = [];         // ついたキャスト（何人でも）
+    var seats = [];         // 指名キャスト（何人でも）
     modal(
       "<h2>卓を開く</h2>" +
       '<div class="field"><label for="m_table">卓番</label>' +
@@ -304,7 +311,7 @@
         '<div id="m_picked" style="margin-top:6px;font-size:13px"></div></div>' +
       '<div class="field"><label for="m_head">人数</label>' +
         '<input id="m_head" type="number" min="1" value="1" inputmode="numeric"></div>' +
-      '<div class="field"><label>ついたキャスト（何人でも選べます。あとから伝票でも足せます）</label>' +
+      '<div class="field"><label>指名キャスト（何人でも選べます。選ばなければフリー卓。あとから伝票でも足せます）</label>' +
         '<div class="row" id="m_casts" style="flex-wrap:wrap;gap:6px">' +
         S.casts.map(function (c) {
           return '<button type="button" class="chip" data-c="' + c.id + '">' + esc(c.name) + "</button>";
@@ -443,7 +450,7 @@
       (cust ? cust.name : (v.guest_name || "お名前なし"));
     var seatedNames = (S.seated || []).map(castName).filter(Boolean);
     $("ticketMeta").textContent = v.head_count + "名　" +
-      (seatedNames.length ? "ついている：" + seatedNames.join("・") : "まだ誰もついていません") + "　" +
+      (seatedNames.length ? "指名：" + seatedNames.join("・") : "フリー卓（指名なし）") + "　" +
       new Date(v.entered_at).toLocaleTimeString("ja-JP", { hour: "2-digit", minute: "2-digit" }) + " 入店";
 
     // キャスト選択
@@ -457,9 +464,10 @@
       return '<div class="cat"><h3>' + (CAT_LABEL[c] || c) + "</h3>" +
         '<div class="menu-grid">' + byCat[c].map(function (m) {
           var back = m.back_amount > 0 ? "／バック" + yen(m.back_amount)
-                   : (Number(m.back_rate) > 0 ? "／バック" + m.back_rate + "%" : "");
+                   : (Number(m.back_rate) > 0 ? "／バック" + Number(m.back_rate) + "%" : "");
           return '<button class="menu-btn" data-menu="' + m.id + '"><b>' + esc(m.name) + "</b>" +
-                 "<span>" + yen(m.unit_price) + back + "</span></button>";
+                 "<span>" + yen(m.unit_price) + back +
+                 (Number(m.step_qty) > 1 ? "／1回で" + Number(m.step_qty) + "つ" : "") + "</span></button>";
         }).join("") + "</div></div>";
     }).join("");
 
@@ -469,14 +477,23 @@
     wireBottlePicker();
 
     // 明細
-    $("itemList").innerHTML = S.items.length ? S.items.map(function (i) {
+    /*  同じ注文（同じメニュー・単価・バック先）は 1 行にまとめて「×数」で出す。× は 1 回ぶんずつ消す */
+    var groups = [], gBy = {};
+    S.items.forEach(function (i) {
+      var k = (i.menu_id || i.name) + "|" + i.unit_price + "|" + (i.cast_id || "");
+      var g = gBy[k];
+      if (!g) { g = gBy[k] = { name: i.name, unit: i.unit_price, cast: i.cast_id, qty: 0, amount: 0, back: 0, last: null }; groups.push(g); }
+      g.qty += i.quantity; g.amount += i.amount; g.back += (i.back_amount || 0); g.last = i.id;
+    });
+    $("itemList").innerHTML = groups.length ? groups.map(function (g) {
       var sub = [];
-      if (i.quantity > 1) sub.push(yen(i.unit_price) + " × " + i.quantity);
-      if (i.cast_id) sub.push(castName(i.cast_id) + (i.back_amount ? "（バック" + yen(i.back_amount) + "）" : ""));
-      return '<div class="item"><span class="nm">' + esc(i.name) +
+      if (g.qty > 1) sub.push(yen(g.unit) + " × " + g.qty);
+      if (g.cast) sub.push(castName(g.cast) + (g.back ? "（バック" + yen(g.back) + "）" : ""));
+      return '<div class="item"><span class="nm">' + esc(g.name) +
+        (g.qty > 1 ? ' <b class="qty">×' + g.qty + "</b>" : "") +
         (sub.length ? '<span class="sub">' + esc(sub.join("　")) + "</span>" : "") + "</span>" +
-        '<span class="am mono">' + yen(i.amount) + "</span>" +
-        '<button data-item="' + i.id + '" title="消す">×</button></div>';
+        '<span class="am mono">' + yen(g.amount) + "</span>" +
+        '<button data-item="' + g.last + '" title="1回ぶん消す">×</button></div>';
     }).join("") : '<div class="empty" style="padding:18px 0">まだ何も打たれていません。</div>';
 
     Array.prototype.forEach.call($("itemList").querySelectorAll("button[data-item]"), function (b) {
@@ -502,8 +519,8 @@
       return '<span class="tag settled" style="font-size:13px;padding:6px 10px">' + esc(castName(id)) +
         ' <button data-unseat="' + id + '" title="外す" style="border:0;background:none;color:inherit;font-weight:700;cursor:pointer">×</button></span>';
     }).join("") +
-      '<button class="btn ghost" id="seatAdd" style="padding:6px 12px">＋ キャストを足す</button>' +
-      (seated.length ? "" : '<span style="color:var(--muted);font-size:12px">まだ誰もついていません</span>');
+      '<button class="btn ghost" id="seatAdd" style="padding:6px 12px">＋ 指名キャストを足す</button>' +
+      (seated.length ? "" : '<span style="color:var(--muted);font-size:12px">フリー卓（指名なし）</span>');
     Array.prototype.forEach.call($("seatCasts").querySelectorAll("button[data-unseat]"), function (b) {
       b.addEventListener("click", function () {
         sb.rpc("night_visit_cast_remove", { p_visit: S.visit.id, p_cast: b.dataset.unseat }).then(function (q) {
@@ -534,11 +551,16 @@
     });
   }
 
+  function stepOf(menuId) {
+    var m = S.menus.filter(function (x) { return x.id === menuId; })[0];
+    return (m && Number(m.step_qty) > 1) ? Number(m.step_qty) : 1;
+  }
+
   function punch(menuId, castId) {
     sb.rpc("night_add_item", {
       p_visit: S.visit.id,
       p_menu: menuId,
-      p_quantity: Number($("qtyInput").value) || 1,
+      p_quantity: (Number($("qtyInput").value) || 1) * stepOf(menuId),
       p_cast: castId || null
     }).then(function (q) {
       if (q.error) { fail(q.error); return; }
@@ -624,33 +646,28 @@
     var hasBack = m && (m.back_amount > 0 || Number(m.back_rate) > 0);
     if (!hasBack) { punch(menuId, null); return; }   // バックの無い注文は、そのまま
 
+    /*  指名卓：聞かない。この卓のバックは、指名キャストが総どり（2人以上なら折半。給与の計算で分ける） */
     var seated = S.seated || [];
-    var others = S.casts.filter(function (c) { return seated.indexOf(c.id) < 0; });
+    if (seated.length && S.store.seat_split) { punch(menuId, null); return; }
+
+    /*  フリー卓：その注文のバックだけを、選んだキャストに。卓に付いたことにはしない
+        （卓の売上・ほかの注文のバックは付かない） */
+    var list = seated.length ? S.casts.filter(function (c) { return seated.indexOf(c.id) >= 0; })
+                             : S.casts;
     modal("<h2>" + esc(m.name) + "　誰にバックを付けますか？</h2>" +
-      (seated.length ? '<div class="menu-grid">' + seated.map(function (id) {
-        return '<button class="menu-btn" data-pick="' + id + '"><b>' + esc(castName(id)) + "</b><span>ついている</span></button>";
-      }).join("") + "</div>" : '<p style="color:var(--muted);font-size:12.5px">この卓には、まだ誰もついていません。</p>') +
-      '<div class="field" style="margin-top:12px"><label for="pk_other">ほかのキャスト（選ぶと、この卓に付いたことにもなります）</label>' +
-        '<select id="pk_other"><option value="">（選ばない）</option>' +
-        others.map(function (c) { return '<option value="' + c.id + '">' + esc(c.name) + "</option>"; }).join("") +
-        "</select></div>" +
+      '<p style="color:var(--muted);font-size:12.5px;margin-top:-4px">' +
+        (seated.length ? "" : "フリー卓です。この注文のバックだけが付きます（卓の売上・ほかの注文のバックは付きません）。") + "</p>" +
+      '<div class="menu-grid">' + list.map(function (c) {
+        return '<button class="menu-btn" data-pick="' + c.id + '"><b>' + esc(c.name) + "</b></button>";
+      }).join("") + "</div>" +
       '<div class="row" style="margin-top:16px">' +
         '<button class="btn ghost" id="m_cancel">やめる</button>' +
-        '<button class="btn ghost" id="m_none">バックなしで打つ</button>' +
-        '<button class="btn primary" id="m_ok" style="flex:1">この人に付ける</button></div>',
+        '<button class="btn ghost" id="m_none" style="flex:1">バックなしで打つ</button></div>',
       function (root) {
         root.querySelector("#m_cancel").addEventListener("click", closeModal);
         root.querySelector("#m_none").addEventListener("click", function () { closeModal(); punch(menuId, "00000000-0000-0000-0000-000000000000"); });
         Array.prototype.forEach.call(root.querySelectorAll("button[data-pick]"), function (b) {
           b.addEventListener("click", function () { closeModal(); punch(menuId, b.dataset.pick); });
-        });
-        root.querySelector("#m_ok").addEventListener("click", function () {
-          var id = root.querySelector("#pk_other").value;
-          if (!id) { toast("キャストを選んでください", "err"); return; }
-          sb.rpc("night_visit_cast_add", { p_visit: S.visit.id, p_cast: id }).then(function (q) {
-            if (q.error) { fail(q.error); return; }
-            closeModal(); punch(menuId, id);
-          });
         });
       });
   }

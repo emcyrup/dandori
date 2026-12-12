@@ -229,3 +229,72 @@ begin
   insert into public.audit_log(tenant_id, action, target, detail)
   values (t, 'olivia_champagne_back', 'night_menu', jsonb_build_object('back_rate', 10));
 end $$;
+
+
+-- ----------------------------------------------------------------------------
+--  2026-12-12：退勤は15分刻み・22時IN は卓の入店時刻から自動・ソーダは1回で2本
+--              シャンパンの呼び名と価格（メニュー表のとおり）・オリシャン・観覧車／メリーゴーランド
+-- ----------------------------------------------------------------------------
+update public.store set clock_round = 30, clock_round_out = 15, in_before = '22:00'
+ where name = 'Olivia' and tenant_id in (select id from public.tenant where name = 'Olivia');
+
+do $$
+declare t uuid; s uuid; r record; n integer;
+begin
+  select id into t from public.tenant where name = 'Olivia';
+  select id into s from public.store where tenant_id = t and name = 'Olivia';
+  if t is null or s is null then return; end if;
+  if exists (select 1 from public.audit_log where tenant_id = t and action = 'olivia_menu_20261212') then return; end if;
+
+  -- 今月ぶんは、出勤カードの「10時IN」の印をやめて、卓の入店時刻から付け直す
+  update public.night_attendance set in10 = false
+   where store_id = s and in10 and business_date >= date_trunc('month', current_date)::date;
+  for r in select id from public.night_visit
+            where store_id = s and status = 'closed' and business_date >= date_trunc('month', current_date)::date loop
+    perform app.visit_early_in(r.id);
+  end loop;
+
+  update public.night_menu set step_qty = 2 where store_id = s and name = 'ソーダ';
+
+  -- シャンパン：呼び名・価格・ならび（メニュー表の左上から）
+  for r in select * from (values
+      ('Veuve Clicquot Yellow Label',                       'ヴーヴ・イエロー',        26000, 200),
+      ('Veuve Clicquot White Label',                        'ヴーヴ・リッチ',          30000, 201),
+      ('Moët & Chandon Nectar Impérial Rosé',               'モエ・ピカ',              42000, 203),
+      ('Xavier-L-Vuitton Bouzy Grand Cru Brut Millésimé',   'ルイ・ヴィトン',          70000, 205),
+      ('Soumei Brut',                                       'ソウメイ',                80000, 206),
+      ('Perrier-Jouët Belle Époque',                        'ベル・エポック',          90000, 207),
+      ('Dom Pérignon',                                      'ドンペリ（白）',          90000, 208),
+      ('Dom Pérignon Luminous',                             'ドンペリ（ルミナス）',   100000, 209),
+      ('Louis Roederer Cristal',                            'クリスタル',             160000, 210),
+      ('Armand de Brignac Brut Gold',                       'アルマンド（ゴールド）', 160000, 211),
+      ('Armand de Brignac Brut Green Golfer''s Edition',    'アルマンド（グリーン）', 240000, 212),
+      ('Armand de Brignac Rosé',                            'アルマンド（ロゼ）',     280000, 213)
+    ) as x(old_name, new_name, price, ord) loop
+    update public.night_menu set name = r.new_name, unit_price = r.price, sort_order = r.ord
+     where store_id = s and category = 'champagne' and name = r.old_name;
+    get diagnostics n = row_count;
+    if n = 0 then raise notice 'シャンパン「%」が見つからなかったので、そのままです', r.old_name; end if;
+  end loop;
+
+  -- 銘柄のプルダウン（ボトル）に足してあった オリシャン／オリロゼ などは消し、シャンパンとして入れ直す
+  for r in select id, name from public.night_menu
+            where store_id = s and category = 'bottle' and (name like 'オリ%' or name like '%オリシャン%') loop
+    raise notice 'ボトルから消しました：%', r.name;
+    delete from public.night_menu where id = r.id;
+  end loop;
+  insert into public.night_menu(tenant_id, store_id, category, name, unit_price, back_amount, back_rate, sort_order)
+  select t, s, 'champagne', x.name, x.price, 0, 10, x.ord
+    from (values ('オリシャン（白）', 30000, 202), ('オリシャン（ロゼ）', 50000, 204)) as x(name, price, ord)
+   where not exists (select 1 from public.night_menu m where m.store_id = s and m.category = 'champagne' and m.name = x.name);
+
+  -- ショット（ドリンク）に 観覧車・メリーゴーランド。チャミスルのとなりに
+  insert into public.night_menu(tenant_id, store_id, category, name, unit_price, back_amount, back_rate, sort_order)
+  select t, s, 'drink', x.name, x.price, 0, 25,
+         coalesce((select max(sort_order) from public.night_menu m where m.store_id = s and m.category = 'drink'), 50) + x.ord
+    from (values ('観覧車', 30000, 1), ('メリーゴーランド', 50000, 2)) as x(name, price, ord)
+   where not exists (select 1 from public.night_menu m where m.store_id = s and m.name = x.name);
+
+  insert into public.audit_log(tenant_id, action, target, detail)
+  values (t, 'olivia_menu_20261212', 'night_menu', '{}'::jsonb);
+end $$;

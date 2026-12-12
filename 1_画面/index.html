@@ -51,6 +51,7 @@
         <div class="row">
           <button class="btn primary" id="openBtn">卓を開く</button>
           <button class="btn ghost" id="reloadBtn">更新</button>
+          <a class="btn ghost" id="todaySalesLink" data-boss="1" href="sales.html" style="text-decoration:none">今日の売上の詳細</a>
         </div>
         <span class="who mono" id="hallSummary"></span>
       </div>
@@ -72,7 +73,7 @@
           <h2>メニュー</h2>
           <div class="row" style="margin-bottom:12px;align-items:flex-end">
             <div class="field" style="margin:0;flex:1 1 200px">
-              <span style="font-size:12px;color:var(--muted)">ついているキャスト（バックが付く注文のとき、この中から選びます）</span>
+              <span style="font-size:12px;color:var(--muted)">指名キャスト（この卓のバックは指名キャストに。2人以上なら人数で折半。いなければフリー卓）</span>
               <div class="row" id="seatCasts" style="gap:6px;flex-wrap:wrap;margin-top:4px"></div>
             </div>
             <label class="field" style="margin:0;width:96px">

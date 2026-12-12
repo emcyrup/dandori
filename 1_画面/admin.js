@@ -261,6 +261,8 @@
     $("s_tableback").value = Number(s.table_back_pct || 0);
     $("s_ratiobase").value = s.ratio_base || "wage";
     $("s_in10").value = s.in10_amount || 0;
+    $("s_inbefore").value = s.in_before ? String(s.in_before).slice(0, 5) : "";
+    $("s_clockout").value = s.clock_round_out != null ? s.clock_round_out : "";
     $("s_theme").value = s.ui_theme || "standard";
     updateHint();
   }
@@ -296,6 +298,8 @@
       table_back_pct: Number($("s_tableback").value) || 0,
       ratio_base: $("s_ratiobase").value,
       in10_amount: Number($("s_in10").value) || 0,
+      in_before: $("s_inbefore").value || null,
+      clock_round_out: $("s_clockout").value === "" ? null : Number($("s_clockout").value),
       ui_theme: $("s_theme").value
     }).eq("id", S.store.id).then(function (q) {
       btn.disabled = false;
@@ -425,6 +429,8 @@
         '<option value="0"' + (m && !m.tax_apply ? " selected" : "") + ">かけない</option></select></div>" +
       '<div class="field"><label for="x_sort">並び順</label>' +
         '<input id="x_sort" type="number" value="' + (m ? m.sort_order : 99) + '"></div>' +
+      '<div class="field"><label for="x_step">1回押したときの数（ソーダなら 2）</label>' +
+        '<input id="x_step" type="number" min="1" value="' + (m ? (m.step_qty || 1) : 1) + '"></div>' +
       '<div class="field"><label for="x_group">グループ（ボトルのプルダウンの見出し。例：焼酎・リキュール）</label>' +
         '<input id="x_group" value="' + esc((m && m.group_name) || "") + '"></div>' +
       (m ? '<div class="field"><label for="x_active">状態</label><select id="x_active">' +
@@ -447,7 +453,8 @@
             service_apply: v("x_svc") === "1",
             tax_apply: v("x_tax") === "1",
             sort_order: Number(v("x_sort")) || 99,
-            group_name: v("x_group").trim() || null
+            group_name: v("x_group").trim() || null,
+            step_qty: Math.max(Number(v("x_step")) || 1, 1)
           };
           if (!payload.name) { toast("名前を入れてください", "err"); return; }
 

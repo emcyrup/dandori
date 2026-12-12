@@ -20,7 +20,7 @@
     if (!n) return "0";
     return n >= 10000 ? (n / 10000).toFixed(n >= 100000 ? 0 : 1) + "万" : String(n);
   };
-  function ymd(d) { return d.toISOString().slice(0, 10); }
+  function ymd(d) { var t = new Date(d.getTime() - d.getTimezoneOffset() * 60000); return t.toISOString().slice(0, 10); }  // その土地の日付（UTC にずれない）
   function esc(s) {
     return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) {
       return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
@@ -128,6 +128,17 @@
     try { localStorage.setItem(MISEKEY, id); } catch (e) {}
     if (S.store.ui_theme) { if (window.DANDORI_UI) window.DANDORI_UI.theme(S.store.ui_theme); else document.body.className = "theme-" + S.store.ui_theme; }
     loadToday();
+    /*  ほかの画面から「sales.html#day=2026-12-11」で来たら、その日の詳細を開く */
+    var hd = /day=(\d{4}-\d{2}-\d{2})/.exec(location.hash || "");
+    if (hd) {
+      var hday = new Date(hd[1] + "T00:00:00");
+      var hf = new Date(hday.getFullYear(), hday.getMonth(), 1), ht = new Date(hday.getFullYear(), hday.getMonth() + 1, 0);
+      $("rFrom").value = ymd(hf); $("rTo").value = ymd(ht);
+      load(ymd(hf), ymd(ht));
+      dayDetail(hd[1]);
+      try { history.replaceState(null, "", location.pathname); } catch (e) {}
+      return;
+    }
     setRange(7);
   }
 
@@ -200,7 +211,8 @@
       }));
       drawBars("castBars", (r[2].data || []).map(function (x) {
         return { name: x.cast_name, value: x.sales,
-                 note: "指名" + x.nominations + "　出勤" + x.work_days + "日" };
+                 note: "指名" + x.nominations + "　出勤" + x.work_days + "日",
+                 href: "payroll.html#cast=" + x.cast_id + "&from=" + from + "&to=" + to };
       }));
       renderCustomers(r[3].data || []);
       renderDailyTable();
@@ -302,7 +314,8 @@
     }
     var max = Math.max.apply(null, rows.map(function (r) { return r.value; })) || 1;
     box.innerHTML = rows.map(function (r) {
-      return '<div class="hb"><span class="nm">' + esc(r.name) + "</span>" +
+      return '<div class="hb"><span class="nm">' +
+        (r.href ? '<a href="' + r.href + '" title="この期間の給与の内訳">' + esc(r.name) + "</a>" : esc(r.name)) + "</span>" +
         '<span class="tr"><span class="fl" style="width:' +
           Math.max((r.value / max) * 100, 1).toFixed(1) + '%"></span></span>' +
         '<span class="vl">' + yen(r.value) +
