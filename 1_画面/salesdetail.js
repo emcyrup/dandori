@@ -72,7 +72,7 @@
             v.items.map(function (i) {
               return "<tr><td><span style='color:var(--muted);font-size:11px'>" + esc(CAT[i.category] || i.category) + "</span> " +
                 esc(i.name) + (i.cast ? " <small style='color:var(--muted)'>（バック：" + esc(i.cast) + "）</small>" : "") + "</td>" +
-                "<td class='num'>×" + i.quantity + "</td><td class='num'>" + yen(i.amount) + "</td></tr>";
+                "<td class='num'>" + i.quantity + "</td><td class='num'>" + yen(i.amount) + "</td></tr>";
             }).join("") +
             "<tr><td>小計</td><td></td><td class='num'>" + yen(v.subtotal) + "</td></tr>" +
             (v.service_charge ? "<tr><td>サービス料</td><td></td><td class='num'>" + yen(v.service_charge) + "</td></tr>" : "") +

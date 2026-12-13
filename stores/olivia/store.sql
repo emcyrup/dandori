@@ -303,3 +303,7 @@ end $$;
 -- 2026-12-13：1日の切り替わりは 05:00（日付が回っても、朝5時までは前の営業日として扱う）
 update public.store set day_cutoff = '05:00'
  where name = 'Olivia' and tenant_id in (select id from public.tenant where name = 'Olivia') and day_cutoff <> '05:00';
+
+-- 2026-12-14：指名卓は卓のバック（予備バック）だけ。今月（12/1）ぶんから
+update public.store set table_back_only_from = '2026-12-01'
+ where name = 'Olivia' and tenant_id in (select id from public.tenant where name = 'Olivia') and table_back_only_from is null;

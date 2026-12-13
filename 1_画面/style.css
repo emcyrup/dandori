@@ -107,7 +107,7 @@ main{padding:14px; max-width:1080px; margin:0 auto}
 .menu-btn span{font-size:13px; color:var(--muted)}
 /* タブレットで続けて押しても、画面が拡大しないように（ダブルタップの拡大を止める） */
 button, .btn, .menu-btn, .chip, select, summary, a, nav.tabs button{touch-action:manipulation}
-.item .qty{color:var(--gold); font-weight:700; margin-left:4px}
+.item .qty{color:var(--gold); font-weight:700; font-size:17px; margin-left:12px}
 .items{display:flex; flex-direction:column}
 .item{display:grid; grid-template-columns:1fr auto auto; gap:8px; align-items:center;
   padding:9px 0; border-bottom:1px solid var(--line)}

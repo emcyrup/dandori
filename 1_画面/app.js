@@ -464,7 +464,9 @@
       if (c === "bottle") return bottlePicker(byCat[c]);
       return '<div class="cat"><h3>' + (CAT_LABEL[c] || c) + "</h3>" +
         '<div class="menu-grid">' + byCat[c].map(function (m) {
-          var back = m.back_amount > 0 ? "／バック" + yen(m.back_amount)
+          /*  指名卓では注文ごとのバックは付かないので、バックの表示は出さない */
+          var named = (S.seated || []).length && S.store.seat_split && S.store.table_back_only_from;
+          var back = named ? "" : m.back_amount > 0 ? "／バック" + yen(m.back_amount)
                    : (Number(m.back_rate) > 0 ? "／バック" + Number(m.back_rate) + "%" : "");
           return '<button class="menu-btn" data-menu="' + m.id + '"><b>' + esc(m.name) + "</b>" +
                  "<span>" + yen(m.unit_price) + back +
@@ -478,7 +480,7 @@
     wireBottlePicker();
 
     // 明細
-    /*  同じ注文（同じメニュー・単価・バック先）は 1 行にまとめて「×数」で出す。× は 1 回ぶんずつ消す */
+    /*  同じ注文（同じメニュー・単価・バック先）は 1 行にまとめて数を出す。× は 1 回ぶんずつ消す */
     var groups = [], gBy = {};
     S.items.forEach(function (i) {
       var k = (i.menu_id || i.name) + "|" + i.unit_price + "|" + (i.cast_id || "");
@@ -488,10 +490,10 @@
     });
     $("itemList").innerHTML = groups.length ? groups.map(function (g) {
       var sub = [];
-      if (g.qty > 1) sub.push(yen(g.unit) + " × " + g.qty);
+      if (g.qty > 1) sub.push("単価 " + yen(g.unit));
       if (g.cast) sub.push(castName(g.cast) + (g.back ? "（バック" + yen(g.back) + "）" : ""));
       return '<div class="item"><span class="nm">' + esc(g.name) +
-        (g.qty > 1 ? ' <b class="qty">×' + g.qty + "</b>" : "") +
+        (g.qty > 1 ? ' <b class="qty">' + g.qty + "</b>" : "") +
         (sub.length ? '<span class="sub">' + esc(sub.join("　")) + "</span>" : "") + "</span>" +
         '<span class="am mono">' + yen(g.amount) + "</span>" +
         '<button data-item="' + g.last + '" title="1回ぶん消す">×</button></div>';
@@ -656,7 +658,7 @@
 
     /*  指名卓：聞かない。この卓のバックは、指名キャストが総どり（2人以上なら折半。給与の計算で分ける） */
     var seated = S.seated || [];
-    if (seated.length && S.store.seat_split) { punch(menuId, null); return; }
+    if (seated.length && S.store.seat_split) { punch(menuId, S.store.table_back_only_from ? "00000000-0000-0000-0000-000000000000" : null); return; }
 
     /*  フリー卓：その注文のバックだけを、選んだキャストに。卓に付いたことにはしない
         （卓の売上・ほかの注文のバックは付かない） */
