@@ -162,8 +162,12 @@
     $("storeSel").value = id;
     try { localStorage.setItem(MISEKEY, id); } catch (e) {}
     loadCasts().then(function () {
+      /*  営業日：店舗の切替時刻（Olivia は 05:00）より前は、前の日として扱う。
+          日付が回っても、朝 5 時までは同じ営業日の勤怠が出る */
       var t = new Date();
-      if (!$("attDate").value) $("attDate").value = ymd(t);
+      var cut = String(S.store.day_cutoff || "05:00").split(":");
+      if (t.getHours() < Number(cut[0]) || (t.getHours() === Number(cut[0]) && t.getMinutes() < Number(cut[1] || 0))) t.setDate(t.getDate() - 1);
+      if (!$("attDate").value || $("attDate").dataset.auto === "1") { $("attDate").value = ymd(t); $("attDate").dataset.auto = "1"; }
       if (!$("pFrom").value) {
         $("pFrom").value = ymd(new Date(t.getFullYear(), t.getMonth(), 1));
         $("pTo").value = ymd(t);
@@ -410,7 +414,7 @@
   /* -------------------------------------------------------------- 出勤 */
 
   $("attReload").addEventListener("click", loadAttendance);
-  $("attDate").addEventListener("change", loadAttendance);
+  $("attDate").addEventListener("change", function () { $("attDate").dataset.auto = "0"; loadAttendance(); });
 
   function loadAttendance() {
     var d = $("attDate").value;

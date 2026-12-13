@@ -298,3 +298,8 @@ begin
   insert into public.audit_log(tenant_id, action, target, detail)
   values (t, 'olivia_menu_20261212', 'night_menu', '{}'::jsonb);
 end $$;
+
+
+-- 2026-12-13：1日の切り替わりは 05:00（日付が回っても、朝5時までは前の営業日として扱う）
+update public.store set day_cutoff = '05:00'
+ where name = 'Olivia' and tenant_id in (select id from public.tenant where name = 'Olivia') and day_cutoff <> '05:00';
