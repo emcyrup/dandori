@@ -139,7 +139,7 @@
       try { history.replaceState(null, "", location.pathname); } catch (e) {}
       return;
     }
-    setRange(7);
+    setRange("month");
   }
 
   /* -------------------------------------------------------------- 今日 */
@@ -207,12 +207,11 @@
       renderRangeTiles();
       drawDaily();
       drawBars("catBars", (r[1].data || []).map(function (x) {
-        return { name: x.label, value: x.amount, note: x.qty + "点　" + x.share + "%" };
+        return { name: x.label, value: x.amount, note: x.qty + "点　" + x.share + "%", act: "cat:" + x.category };
       }));
       drawBars("castBars", (r[2].data || []).map(function (x) {
         return { name: x.cast_name, value: x.sales,
-                 note: "指名" + x.nominations + "　出勤" + x.work_days + "日",
-                 href: "payroll.html#cast=" + x.cast_id + "&from=" + from + "&to=" + to };
+                 note: "指名" + x.nominations + "　出勤" + x.work_days + "日", act: "cast:" + x.cast_id };
       }));
       renderCustomers(r[3].data || []);
       renderDailyTable();
@@ -314,8 +313,8 @@
     }
     var max = Math.max.apply(null, rows.map(function (r) { return r.value; })) || 1;
     box.innerHTML = rows.map(function (r) {
-      return '<div class="hb"><span class="nm">' +
-        (r.href ? '<a href="' + r.href + '" title="この期間の給与の内訳">' + esc(r.name) + "</a>" : esc(r.name)) + "</span>" +
+      return '<div class="hb"' + (r.act ? ' data-act="' + r.act + '" style="cursor:pointer" title="押すと内訳が出ます"' : "") + '><span class="nm">' +
+        esc(r.name) + (r.act ? ' <span style="color:var(--muted);font-size:11px">▸</span>' : "") + "</span>" +
         '<span class="tr"><span class="fl" style="width:' +
           Math.max((r.value / max) * 100, 1).toFixed(1) + '%"></span></span>' +
         '<span class="vl">' + yen(r.value) +
@@ -371,6 +370,92 @@
       tr.addEventListener("click", function () { dayDetail(tr.dataset.day); });
     });
   }
+
+  /* -------------------------------- その場で内訳（キャスト別・種類別を押したとき） */
+
+  function md(iso) { return String(iso).slice(5).replace("-", "/"); }
+  function hmin(m) { return Math.floor(m / 60) + "時間" + (m % 60 ? (m % 60) + "分" : ""); }
+  var SP = "font-weight:700";
+
+  function castDetail(castId) {
+    sb.rpc("night_sales_cast_detail", { p_cast: castId, p_from: S.from, p_to: S.to }).then(function (q) {
+      if (q.error) { fail(q.error); return; }
+      var d = q.data || {};
+      var sales = d.visits.reduce(function (a, v) { return a + v.share; }, 0);
+      var back = d.items.reduce(function (a, i) { return a + i.back; }, 0);
+      var mins = d.days.reduce(function (a, x) { return a + x.minutes; }, 0);
+      var allw = d.allowances.reduce(function (a, x) { return a + x.amount; }, 0);
+      var sec = function (t) { return "<h3 style='font-size:13px;color:var(--gold);margin:16px 0 6px'>" + t + "</h3>"; };
+      var none = "<p style='color:var(--muted);font-size:12.5px'>ありません。</p>";
+      modal("<h2 style='margin-top:0'>" + esc(d.name) + " さんの内訳　" + md(S.from) + "〜" + md(S.to) + "</h2>" +
+        "<div style='font-size:13.5px'>個人売上 <span style='" + SP + "'>" + yen(sales) + "</span>　指名 <span style='" + SP + "'>" + d.visits.length +
+          "</span> 卓　注文のバック <span style='" + SP + "'>" + yen(back) + "</span>　手当 <span style='" + SP + "'>" + yen(allw) +
+          "</span>　勤務 <span style='" + SP + "'>" + d.days.length + "</span> 日 " + hmin(mins) + "</div>" +
+        "<p style='color:var(--muted);font-size:12px;margin:4px 0 0'>個人売上は、指名の卓の小計を指名の人数で割ったものです。バックの確定額（達成率での上乗せ・予備バック）は給与の画面で見られます。</p>" +
+        sec("指名の卓（個人売上の根拠）") +
+        (d.visits.length ? "<div class='scroll'><table class='list' style='font-size:12.5px'><tr><th>日</th><th>卓</th><th>お客様</th><th>入店</th><th class='num'>小計</th><th class='num'>指名の人数</th><th class='num'>取り分</th><th></th></tr>" +
+          d.visits.map(function (v) {
+            return "<tr><td>" + md(v.date) + "</td><td>" + esc(v.table_no || "—") + "</td><td>" + esc(v.guest || "") + "</td><td>" + (v["in"] || "") + "</td>" +
+              "<td class='num'>" + yen(v.subtotal) + "</td><td class='num'>" + v.people + "人</td><td class='num' style='" + SP + "'>" + yen(v.share) + "</td>" +
+              "<td><button class='btn ghost' style='padding:4px 10px' data-day='" + v.date + "'>伝票</button></td></tr>";
+          }).join("") + "</table></div>" : none) +
+        sec("バックの付いた注文") +
+        (d.items.length ? "<div class='scroll'><table class='list' style='font-size:12.5px'><tr><th>日</th><th>卓</th><th>種類</th><th>品目</th><th class='num'>数</th><th class='num'>金額</th><th class='num'>バック</th></tr>" +
+          d.items.map(function (i) {
+            return "<tr><td>" + md(i.date) + "</td><td>" + esc(i.table_no || "—") + (i.free ? " <small style='color:var(--muted)'>フリー</small>" : "") + "</td><td>" + esc(i.label) + "</td><td>" + esc(i.name) + "</td>" +
+              "<td class='num'>" + i.quantity + "</td><td class='num'>" + yen(i.amount) + "</td><td class='num' style='" + SP + "'>" + yen(i.back) + "</td></tr>";
+          }).join("") + "</table></div>" +
+          "<p style='color:var(--muted);font-size:12px'>指名の卓の注文は、金額・バックとも指名の人数で割ったぶんです。</p>" : none) +
+        sec("勤務した日と時間") +
+        (d.days.length ? "<div class='scroll'><table class='list' style='font-size:12.5px'><tr><th>日</th><th>出勤</th><th>退勤</th><th class='num'>勤務時間</th></tr>" +
+          d.days.map(function (x) {
+            return "<tr><td>" + md(x.date) + "</td><td>" + (x["in"] || "—") + "</td><td>" + (x.out || "<span style='color:var(--bad)'>退勤なし</span>") + "</td><td class='num'>" + (x.minutes ? hmin(x.minutes) : "—") + "</td></tr>";
+          }).join("") + "</table></div>" : none) +
+        (d.allowances.length ? sec("手当（22時IN など）") + "<div class='scroll'><table class='list' style='font-size:12.5px'>" +
+          d.allowances.map(function (x) {
+            return "<tr><td>" + md(x.date) + "</td><td>" + esc(x.name) + "</td><td><small style='color:var(--muted)'>" + esc(x.memo || "") + "</small></td><td class='num'>" + yen(x.amount) + "</td></tr>";
+          }).join("") + "</table></div>" : "") +
+        "<div class='row' style='margin-top:14px'><a class='btn ghost' style='text-decoration:none' href='payroll.html#cast=" + castId + "&from=" + S.from + "&to=" + S.to + "'>給与の内訳へ</a>" +
+        "<button class='btn ghost' id='m_close' style='flex:1'>閉じる</button></div>",
+        function (root) {
+          root.querySelector("#m_close").addEventListener("click", closeModal);
+          Array.prototype.forEach.call(root.querySelectorAll("button[data-day]"), function (b) {
+            b.addEventListener("click", function () { dayDetail(b.dataset.day); });
+          });
+        });
+    });
+  }
+
+  function catDetail(cat) {
+    sb.rpc("night_sales_menu", { p_store: S.store.id, p_from: S.from, p_to: S.to, p_category: cat || null }).then(function (q) {
+      if (q.error) { fail(q.error); return; }
+      var rows = q.data || [];
+      var tq = rows.reduce(function (a, r) { return a + r.quantity; }, 0), ta = rows.reduce(function (a, r) { return a + r.amount; }, 0);
+      modal("<h2 style='margin-top:0'>" + esc(cat && rows[0] ? rows[0].label : "すべての品目") + "　" + md(S.from) + "〜" + md(S.to) + "</h2>" +
+        "<div class='row' style='gap:6px;margin-bottom:8px'><button class='btn ghost' style='padding:5px 12px' id='c_all'>すべての品目</button></div>" +
+        "<div class='scroll'><table class='list' style='font-size:13px'><tr>" + (cat ? "" : "<th>種類</th>") + "<th>品目</th><th class='num'>数</th><th class='num'>金額</th><th class='num'>卓</th></tr>" +
+        rows.map(function (r) {
+          return "<tr>" + (cat ? "" : "<td>" + esc(r.label) + "</td>") + "<td>" + esc(r.name) + "</td><td class='num' style='" + SP + "'>" + r.quantity +
+            "</td><td class='num'>" + yen(r.amount) + "</td><td class='num'>" + r.visits + "</td></tr>";
+        }).join("") +
+        "<tr style='" + SP + "'><td" + (cat ? "" : " colspan='2'") + ">合計</td><td class='num'>" + tq + "</td><td class='num'>" + yen(ta) + "</td><td></td></tr></table></div>" +
+        "<div class='row' style='margin-top:12px'><button class='btn ghost' id='m_close' style='flex:1'>閉じる</button></div>",
+        function (root) {
+          root.querySelector("#m_close").addEventListener("click", closeModal);
+          root.querySelector("#c_all").addEventListener("click", function () { catDetail(null); });
+        });
+    });
+  }
+
+  ["catBars", "castBars"].forEach(function (id) {
+    $(id).addEventListener("click", function (e) {
+      var el = e.target;
+      while (el && el !== this && !(el.dataset && el.dataset.act)) el = el.parentNode;
+      if (!el || !el.dataset || !el.dataset.act) return;
+      var a = el.dataset.act.split(":");
+      if (a[0] === "cast") castDetail(a[1]); else catDetail(a[1]);
+    });
+  });
 
   /* ------------------------------------------------ 日ごとの内訳（卓ごと） */
 

@@ -82,9 +82,9 @@
     <!-- ---------- 期間 ---------- -->
     <section style="margin-top:26px">
       <div class="row" style="margin-bottom:12px">
+        <button class="btn ghost" data-range="month">今月</button>
         <button class="btn ghost" data-range="7">直近7日</button>
         <button class="btn ghost" data-range="30">直近30日</button>
-        <button class="btn ghost" data-range="month">今月</button>
         <button class="btn ghost" data-range="lastmonth">先月</button>
         <label class="field" style="margin:0"><span style="font-size:12px;color:var(--muted)">開始</span>
           <input id="rFrom" type="date"></label>
@@ -102,11 +102,11 @@
 
       <div class="grid2">
         <div class="panel">
-          <h2>何で売れているか</h2>
+          <h2>何で売れているか <small style="font-weight:400;color:var(--muted)">（押すと品目ごとの数）</small></h2>
           <div class="hbars" id="catBars"></div>
         </div>
         <div class="panel">
-          <h2>キャスト別の売上</h2>
+          <h2>キャスト別の売上 <small style="font-weight:400;color:var(--muted)">（押すと内訳）</small></h2>
           <div class="hbars" id="castBars"></div>
         </div>
       </div>
