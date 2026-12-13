@@ -182,6 +182,21 @@
         onChange: function (r) { toast((r && r.message) || "消しました", "ok"); loadDay(); }
       });
     }
+    sb.from("night_attendance").select("clock_in, night_cast(name)")
+      .eq("store_id", S.store.id).eq("business_date", d).not("clock_in", "is", null).is("clock_out", null)
+      .then(function (q) {
+        var box = $("dayNoOut");
+        if (!box) return;
+        var rows = q.data || [];
+        box.innerHTML = rows.length
+          ? '<div class="pay-check ng" style="max-width:420px">退勤が入っていない人が ' + rows.length + " 名います：" +
+            rows.map(function (r) {
+              return esc((r.night_cast && r.night_cast.name) || "") + "（" +
+                new Date(r.clock_in).toLocaleTimeString("ja-JP", { hour: "2-digit", minute: "2-digit" }) + " 出勤）";
+            }).join("、") +
+            '。このままだと勤務時間が 0 になります。<a href="payroll.html">キャスト・給与 → 出勤</a> で退勤を入れてください。</div>'
+          : "";
+      });
     Promise.all([
       sb.from("night_visit").select("status,total,paid_cash,paid_card,paid_credit")
         .eq("store_id", S.store.id).eq("business_date", d),

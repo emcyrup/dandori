@@ -220,6 +220,7 @@
 
   function switchView(v) {
     S.view = v;
+    document.documentElement.classList.toggle("ticketmode", v === "ticket");
     if (v !== "ticket") $("bottleBox").classList.add("hidden");
     ["hall", "ticket", "recv"].forEach(function (n) {
       $("view-" + n).classList.toggle("hidden", n !== v);

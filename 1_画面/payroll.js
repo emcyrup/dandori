@@ -437,16 +437,20 @@
         };
         var mins = (a && a.clock_in && a.clock_out)
           ? Math.max(Math.round((new Date(a.clock_out) - new Date(a.clock_in)) / 60000), 0) : 0;
-        return '<div class="card" style="cursor:default">' +
-          '<span class="tno" style="font-size:18px">' + esc(c.name) + "</span>" +
-          '<span class="meta"><span>' + state + "</span>" +
+        var st = !a || !a.clock_in ? "off" : (!a.clock_out ? "on" : "done");
+        return '<div class="card att-' + st + '" style="cursor:default">' +
+          '<span class="tno" style="font-size:18px">' + esc(c.name) +
+            ' <span class="att-badge">' + state + "</span></span>" +
+          '<span class="meta">' +
             "<span>入 " + t(a && a.clock_in) + "</span><span>退 " + t(a && a.clock_out) + "</span>" +
             (mins ? '<span class="mono">' + hm(mins) + "</span>" : "") +
           "</span>" +
           (pay[c.id] ? '<span class="meta"><span>日払い ' + yen(pay[c.id]) + "</span></span>" : "") +
           '<span class="row" style="margin-top:4px">' +
-            '<button class="btn" data-in="' + c.id + '">出勤</button>' +
-            '<button class="btn" data-out="' + c.id + '">退勤</button>' +
+            '<button class="btn' + (st === "off" ? " primary" : "") + '" data-in="' + c.id + '">' +
+              (st === "off" ? "出勤" : "出勤ずみ " + t(a.clock_in)) + "</button>" +
+            '<button class="btn' + (st === "on" ? " primary" : "") + '" data-out="' + c.id + '"' + (st === "off" ? " disabled" : "") + ">" +
+              (st === "done" ? "退勤ずみ " + t(a.clock_out) : "退勤") + "</button>" +
             '<button class="btn ghost" data-pay="' + c.id + '">日払い</button>' +
             '<button class="btn ghost" data-adj="' + c.id + '">手当・控除</button>' +
             '<button class="btn ghost" data-fix="' + c.id + '">修正</button>' +

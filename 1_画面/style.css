@@ -690,3 +690,18 @@ table.list td.num, table.list th.num, table.list td .btn, table.list td button{w
     box-shadow:0 6px 20px rgba(0,0,0,.35)}
   #view-ticket{padding-bottom:76px}
 }
+
+/* 出勤カード：出勤中がひと目で分かるように */
+.att-badge{font-size:11.5px; font-weight:600; padding:2px 8px; border-radius:999px; margin-left:6px;
+  border:1px solid var(--line); color:var(--muted); vertical-align:middle}
+.card.att-on{border-color:var(--gold); box-shadow:inset 4px 0 0 var(--gold)}
+.card.att-on .att-badge{border-color:var(--gold); color:var(--gold)}
+.card.att-done{opacity:.8}
+.btn[disabled]{opacity:.4; cursor:not-allowed}
+/* 伝票を開いている間は、左の目次をたたんでメニューを広く（左上の ≡ で出せる） */
+@media (min-width:1000px){
+  html.ticketmode.hasside:not(.side-open) #sidemenu{transform:translateX(-100%) !important}
+  html.ticketmode.hasside #app{padding-left:0 !important}
+  html.ticketmode.hasside #sideBtn{display:inline-block !important}
+  html.ticketmode.hasside.side-open #sideVeil{display:block !important}
+}
