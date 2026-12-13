@@ -453,8 +453,22 @@
           "</span></div>";
       }).join("");
 
-      bind("[data-in]", "in", function (id) { punch("night_clock_in", id); });
-      bind("[data-out]", "out", function (id) { punch("night_clock_out", id); });
+      /*  押しまちがい対策：もう記録があるときは確かめる。きょうの営業日以外では「修正」を使ってもらう */
+      var guard = function (rpcName, id) {
+        if (d !== businessToday()) {
+          toast("出勤・退勤のボタンは、きょうの営業日だけ使えます。過去の日は「修正」から時刻を入れてください", "err");
+          return;
+        }
+        var a0 = att[id] || {};
+        var hmOf = function (t) { return new Date(t).toLocaleTimeString("ja-JP", { hour: "2-digit", minute: "2-digit" }); };
+        if (rpcName === "night_clock_in" && a0.clock_in &&
+            !window.confirm(castName(id) + " さんは " + hmOf(a0.clock_in) + " に出勤ずみです。いまの時刻で上書きしますか？")) return;
+        if (rpcName === "night_clock_out" && a0.clock_out &&
+            !window.confirm(castName(id) + " さんは " + hmOf(a0.clock_out) + " に退勤ずみです。いまの時刻で上書きしますか？")) return;
+        punch(rpcName, id);
+      };
+      bind("[data-in]", "in", function (id) { guard("night_clock_in", id); });
+      bind("[data-out]", "out", function (id) { guard("night_clock_out", id); });
       bind("[data-pay]", "pay", payoutDialog);
       bind("[data-adj]", "adj", adjustDialog);
       bind("[data-fix]", "fix", function (id) { attendDialog(id, att[id]); });
@@ -519,6 +533,12 @@
     Array.prototype.forEach.call($("attCards").querySelectorAll(sel), function (b) {
       b.addEventListener("click", function () { fn(b.dataset[attr]); });
     });
+  }
+
+  function businessToday() {
+    var t = new Date(), cut = String((S.store && S.store.day_cutoff) || "05:00").split(":");
+    if (t.getHours() < Number(cut[0]) || (t.getHours() === Number(cut[0]) && t.getMinutes() < Number(cut[1] || 0))) t.setDate(t.getDate() - 1);
+    return ymd(t);
   }
 
   function punch(rpc, castId) {

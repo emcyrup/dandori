@@ -669,3 +669,24 @@ html.side-open #sideVeil{display:block}
   #sidemenu, #sideVeil, #sideBtn{display:none !important}
   html.hasside #app{padding-left:0}
 }
+
+
+/* ---- 2026-12 使い勝手の見直し ---- */
+/* 表の数字・ボタンは途中で折り返さない（せまい画面では表ごと横に送る） */
+table.list td.num, table.list th.num, table.list td .btn, table.list td button{white-space:nowrap}
+#payTable td, #payTable th{white-space:nowrap}
+#payTable td:first-child{white-space:normal; min-width:104px}
+#payTable td, #payTable th{padding-left:4px; padding-right:4px; font-size:13px}
+#payTable th{font-size:11px; letter-spacing:0}
+/* 差引支給と「明細」は、横に送っても右端に残す */
+#payTable td:last-child, #payTable th:last-child{position:sticky; right:0; background:var(--panel)}
+#payTable td small, #payTable td .sub{white-space:normal}
+/* スマホの伝票：合計と「伝票へ」を下に固定 */
+.ticket-bar{display:none}
+@media (max-width:620px){
+  #view-ticket:not(.hidden) .ticket-bar{display:flex; justify-content:space-between; align-items:center; gap:10px;
+    position:fixed; left:10px; right:10px; bottom:10px; z-index:40; padding:14px 16px; border-radius:12px;
+    border:1px solid var(--gold); background:var(--panel); color:var(--ink); font-size:15px;
+    box-shadow:0 6px 20px rgba(0,0,0,.35)}
+  #view-ticket{padding-bottom:76px}
+}

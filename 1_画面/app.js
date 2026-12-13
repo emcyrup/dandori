@@ -511,7 +511,14 @@
       "<div class='grand'><span>合計</span><span class='mono'>" + yen(v.total) + "</span></div>";
 
     $("payBtn").disabled = !S.items.length;
+    var qsum = S.items.reduce(function (a, i) { return a + i.quantity; }, 0);
+    $("ticketBar").innerHTML = "<span>伝票 " + qsum + "点</span><span style='font-weight:700'>合計 " + yen(v.total) + "　▾</span>";
   }
+
+  $("ticketBar").addEventListener("click", function () {
+    var el = $("itemList");
+    if (el && el.scrollIntoView) el.scrollIntoView({ behavior: "smooth", block: "start" });
+  });
 
   function renderSeated() {
     var seated = S.seated || [];
