@@ -86,7 +86,7 @@
           "<div class='row' style='justify-content:flex-end;gap:6px;margin-top:6px'>" +
             (v.status === "closed" && window.DANDORI_RECEIPT
               ? "<button class='btn ghost' style='padding:6px 12px' data-rc='" + v.id + "'>領収書</button>" : "") +
-            (isBoss() ? "<button class='btn ghost' style='padding:6px 12px' data-vfix='" + v.id + "'>付け先を直す</button>" : "") +
+            (isBoss() ? "<button class='btn ghost' style='padding:6px 12px' data-vfix='" + v.id + "'>注文・付け先を直す</button>" : "") +
             (isBoss() || v.status === "open"
               ? "<button class='btn ghost danger' style='padding:6px 12px' data-vdel='" + v.id + "'>この伝票を消す</button>" : "") +
           "</div><div data-fixbox='" + v.id + "'>" +
@@ -107,7 +107,21 @@
           var v = list.filter(function (x) { return x.id === b.dataset.vfix; })[0];
           var box = el.querySelector("[data-fixbox='" + v.id + "']");
           if (box.innerHTML) { box.innerHTML = ""; return; }
-          o.sb.from("night_cast").select("id,name,is_active").eq("store_id", o.store.id).order("name").then(function (qc) {
+          Promise.all([
+            o.sb.from("night_cast").select("id,name,is_active").eq("store_id", o.store.id).order("name"),
+            o.sb.from("night_menu").select("id,name,category,unit_price,service_apply,tax_apply,is_active,sort_order")
+              .eq("store_id", o.store.id).eq("is_active", true).order("sort_order")
+          ]).then(function (qq) {
+            var qc = qq[0], menus = (qq[1].data || []);
+            /*  品目を直す候補：会計ずみは、同じ金額でサービス料・税の掛け方も同じ品目だけ。開いている伝票は全部 */
+            var candidates = function (i) {
+              return menus.filter(function (m) {
+                if (m.id === i.menu_id) return false;
+                if (v.status === "open") return true;
+                return m.unit_price * i.quantity === i.amount && m.service_apply === i.service_apply && m.tax_apply === i.tax_apply;
+              });
+            };
+            var fixable = v.items.filter(function (i) { return i.id && candidates(i).length; });
             var casts = (qc.data || []).filter(function (c) { return c.is_active || (v.cast_ids || []).indexOf(c.id) >= 0; });
             var picked = (v.cast_ids || []).slice();
             var named = picked.length > 0;
@@ -127,6 +141,15 @@
                       return "<option value='" + c.id + "'" + (i.cast_id === c.id ? " selected" : "") + ">" + esc(c.name) + "</option>";
                     }).join("") + "</select></td></tr>";
                 }).join("") + "</table>" : "") +
+              "<div style='font-size:12.5px;color:var(--muted)'>品目を直す（打ちまちがい。" +
+                (v.status === "open" ? "開いている伝票なので、どの品目にも直せます" : "会計ずみなので、同じ金額の品目にだけ直せます") + "）</div>" +
+              (fixable.length ? "<table class='list' style='font-size:12.5px;margin:4px 0 10px'>" + fixable.map(function (i) {
+                  return "<tr><td>" + esc(i.name) + " <span style='color:var(--muted)'>" + i.quantity + "　" + yen(i.amount) + "</span></td><td><select data-menufix='" + i.id + "'>" +
+                    "<option value=''>そのまま</option>" + candidates(i).map(function (m) {
+                      return "<option value='" + m.id + "'>→ " + esc((CAT[m.category] || m.category) + "／" + m.name) + "（" + yen(m.unit_price) + "）</option>";
+                    }).join("") + "</select></td></tr>";
+                }).join("") + "</table>"
+                : "<p style='color:var(--muted);font-size:12px;margin:4px 0 10px'>同じ金額の品目が料金マスタにありません。金額がちがうときは、締めを解除して打ち直してください。</p>") +
               "<input data-note placeholder='理由（任意。例：入力まちがい／がんばったので付ける）' style='width:100%;margin-bottom:8px'>" +
               "<div class='row' style='gap:6px;justify-content:flex-end'><button class='btn ghost' data-no style='padding:6px 12px'>やめる</button>" +
               "<button class='btn primary' data-ok style='padding:6px 16px'>この内容で直す</button></div></div>";
@@ -141,8 +164,20 @@
             box.querySelector("[data-ok]").addEventListener("click", function () {
               var note = box.querySelector("[data-note]").value.trim() || null;
               var same = picked.length === (v.cast_ids || []).length && picked.every(function (x) { return (v.cast_ids || []).indexOf(x) >= 0; });
+              /*  1. 品目 → 2. 指名キャスト → 3. フリー卓のバック先 の順に直す */
               var jobs = Promise.resolve({});
-              if (!same) jobs = o.sb.rpc("night_visit_fix_casts", { p_visit: v.id, p_casts: picked, p_note: note });
+              Array.prototype.forEach.call(box.querySelectorAll("select[data-menufix]"), function (s) {
+                if (!s.value) return;
+                jobs = jobs.then(function (r0) {
+                  if (r0 && r0.error) return r0;
+                  return o.sb.rpc("night_item_fix_menu", { p_item: s.dataset.menufix, p_menu: s.value, p_note: note });
+                });
+              });
+              jobs = jobs.then(function (r0) {
+                if (r0 && r0.error) return r0;
+                if (same) return r0 || {};
+                return o.sb.rpc("night_visit_fix_casts", { p_visit: v.id, p_casts: picked, p_note: note });
+              });
               jobs.then(function (r1) {
                 if (r1 && r1.error) { window.alert(r1.error.message); return null; }
                 var msg = r1 && r1.data && r1.data.message;
