@@ -113,13 +113,12 @@
               .eq("store_id", o.store.id).eq("is_active", true).order("sort_order")
           ]).then(function (qq) {
             var qc = qq[0], menus = (qq[1].data || []);
-            /*  品目を直す候補：会計ずみは、同じ金額でサービス料・税の掛け方も同じ品目だけ。開いている伝票は全部 */
+            /*  品目を直す候補：料金マスタの全部（同じ金額のものを先に）。金額がちがえば、合計と受け取り額も直る */
             var candidates = function (i) {
-              return menus.filter(function (m) {
-                if (m.id === i.menu_id) return false;
-                if (v.status === "open") return true;
-                return m.unit_price * i.quantity === i.amount && m.service_apply === i.service_apply && m.tax_apply === i.tax_apply;
-              });
+              var all = menus.filter(function (m) { return m.id !== i.menu_id; });
+              var same = all.filter(function (m) { return m.unit_price * i.quantity === i.amount; });
+              var diff = all.filter(function (m) { return m.unit_price * i.quantity !== i.amount; });
+              return same.concat(diff);
             };
             var fixable = v.items.filter(function (i) { return i.id && candidates(i).length; });
             var casts = (qc.data || []).filter(function (c) { return c.is_active || (v.cast_ids || []).indexOf(c.id) >= 0; });
@@ -127,8 +126,8 @@
             var named = picked.length > 0;
             var backItems = named ? [] : v.items.filter(function (i) { return i.id; });
             box.innerHTML = "<div style='border:1px solid var(--gold);border-radius:10px;padding:12px;margin-top:8px'>" +
-              "<div style='font-weight:700;margin-bottom:4px'>付け先を直す</div>" +
-              "<p style='color:var(--muted);font-size:12px;margin:0 0 8px'>金額は変わりません。変わるのは、だれの売上・バックになるかだけです。直した記録は残ります。</p>" +
+              "<div style='font-weight:700;margin-bottom:4px'>注文・付け先を直す</div>" +
+              "<p style='color:var(--muted);font-size:12px;margin:0 0 8px'>指名キャストやバック先を直しても、金額は変わりません。品目を金額のちがうものに直したときだけ、合計と受け取り額が変わります。直した記録は残ります。</p>" +
               "<div style='font-size:12.5px;color:var(--muted)'>指名キャスト（選ばなければフリー卓。だれの売上にもなりません）</div>" +
               "<div data-chips style='display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 10px'>" +
                 casts.map(function (c) {
@@ -142,14 +141,20 @@
                     }).join("") + "</select></td></tr>";
                 }).join("") + "</table>" : "") +
               "<div style='font-size:12.5px;color:var(--muted)'>品目を直す（打ちまちがい。" +
-                (v.status === "open" ? "開いている伝票なので、どの品目にも直せます" : "会計ずみなので、同じ金額の品目にだけ直せます") + "）</div>" +
+                (v.status === "open" ? "合計は計算し直されます" : "金額がちがう品目に直すと、合計と受け取り額も直ります") + "）</div>" +
               (fixable.length ? "<table class='list' style='font-size:12.5px;margin:4px 0 10px'>" + fixable.map(function (i) {
                   return "<tr><td>" + esc(i.name) + " <span style='color:var(--muted)'>" + i.quantity + "　" + yen(i.amount) + "</span></td><td><select data-menufix='" + i.id + "'>" +
                     "<option value=''>そのまま</option>" + candidates(i).map(function (m) {
-                      return "<option value='" + m.id + "'>→ " + esc((CAT[m.category] || m.category) + "／" + m.name) + "（" + yen(m.unit_price) + "）</option>";
+                      var d = m.unit_price * i.quantity - i.amount;
+                      return "<option value='" + m.id + "' data-diff='" + d + "'>→ " + esc((CAT[m.category] || m.category) + "／" + m.name) + "（" + yen(m.unit_price) +
+                        (d ? "・差 " + (d > 0 ? "+" : "−") + yen(Math.abs(d)) : "・同じ金額") + "）</option>";
                     }).join("") + "</select></td></tr>";
                 }).join("") + "</table>"
-                : "<p style='color:var(--muted);font-size:12px;margin:4px 0 10px'>同じ金額の品目が料金マスタにありません。金額がちがうときは、締めを解除して打ち直してください。</p>") +
+                : "<p style='color:var(--muted);font-size:12px;margin:4px 0 10px'>直せる注文がありません。</p>") +
+              (v.status === "open" ? "" :
+                "<div data-paybox style='display:none;margin:0 0 10px;font-size:12.5px'>金額が変わります。差額（サービス料・端数調整こみ）の受け取り・お返しは " +
+                "<select data-pay><option value='cash'>現金</option><option value='card'>カード</option></select> で調整します。" +
+                "その日を締めてあれば、締めは外れます。</div>") +
               "<input data-note placeholder='理由（任意。例：入力まちがい／がんばったので付ける）' style='width:100%;margin-bottom:8px'>" +
               "<div class='row' style='gap:6px;justify-content:flex-end'><button class='btn ghost' data-no style='padding:6px 12px'>やめる</button>" +
               "<button class='btn primary' data-ok style='padding:6px 16px'>この内容で直す</button></div></div>";
@@ -161,16 +166,33 @@
               });
             });
             box.querySelector("[data-no]").addEventListener("click", function () { box.innerHTML = ""; });
+            /*  金額のちがう品目を選んだら、差額の支払い方法を出す */
+            var payBox = box.querySelector("[data-paybox]");
+            Array.prototype.forEach.call(box.querySelectorAll("select[data-menufix]"), function (s) {
+              s.addEventListener("change", function () {
+                if (!payBox) return;
+                var any = Array.prototype.some.call(box.querySelectorAll("select[data-menufix]"), function (x) {
+                  var op = x.options[x.selectedIndex];
+                  return x.value && op && Number(op.getAttribute("data-diff")) !== 0;
+                });
+                payBox.style.display = any ? "" : "none";
+              });
+            });
             box.querySelector("[data-ok]").addEventListener("click", function () {
               var note = box.querySelector("[data-note]").value.trim() || null;
               var same = picked.length === (v.cast_ids || []).length && picked.every(function (x) { return (v.cast_ids || []).indexOf(x) >= 0; });
               /*  1. 品目 → 2. 指名キャスト → 3. フリー卓のバック先 の順に直す */
-              var jobs = Promise.resolve({});
+              var jobs = Promise.resolve({}), fixMsgs = [];
               Array.prototype.forEach.call(box.querySelectorAll("select[data-menufix]"), function (s) {
                 if (!s.value) return;
                 jobs = jobs.then(function (r0) {
                   if (r0 && r0.error) return r0;
-                  return o.sb.rpc("night_item_fix_menu", { p_item: s.dataset.menufix, p_menu: s.value, p_note: note });
+                  var pb = box.querySelector("[data-pay]");
+                  return o.sb.rpc("night_item_fix_menu", { p_item: s.dataset.menufix, p_menu: s.value, p_note: note,
+                    p_pay: (v.status !== "open" && pb) ? pb.value : null }).then(function (rr) {
+                      if (!rr.error && rr.data && rr.data.message) fixMsgs.push(rr.data.message);
+                      return rr;
+                    });
                 });
               });
               jobs = jobs.then(function (r0) {
@@ -181,6 +203,7 @@
               jobs.then(function (r1) {
                 if (r1 && r1.error) { window.alert(r1.error.message); return null; }
                 var msg = r1 && r1.data && r1.data.message;
+                if (fixMsgs.length) msg = fixMsgs.concat(msg && fixMsgs.indexOf(msg) < 0 ? [msg] : []).join("／");
                 if (picked.length) return msg || "直しました";
                 var sels = Array.prototype.filter.call(box.querySelectorAll("select[data-item]"), function (s) { return s.value !== s.dataset.was; });
                 var chain = Promise.resolve(msg || "直しました");
