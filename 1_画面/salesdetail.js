@@ -86,8 +86,10 @@
           "<div class='row' style='justify-content:flex-end;gap:6px;margin-top:6px'>" +
             (v.status === "closed" && window.DANDORI_RECEIPT
               ? "<button class='btn ghost' style='padding:6px 12px' data-rc='" + v.id + "'>領収書</button>" : "") +
+            (isBoss() ? "<button class='btn ghost' style='padding:6px 12px' data-vfix='" + v.id + "'>付け先を直す</button>" : "") +
             (isBoss() || v.status === "open"
               ? "<button class='btn ghost danger' style='padding:6px 12px' data-vdel='" + v.id + "'>この伝票を消す</button>" : "") +
+          "</div><div data-fixbox='" + v.id + "'>" +
           "</div></details>";
       }).join("");
 
@@ -99,6 +101,74 @@
           window.DANDORI_RECEIPT.open({ store: o.store, visit: v, items: v.items, to: to.trim() || "上様" });
         });
       });
+      /*  付け先を直す（店長だけ）：指名キャストの入れ替え／フリー卓の注文のバック先 */
+      Array.prototype.forEach.call(el.querySelectorAll("button[data-vfix]"), function (b) {
+        b.addEventListener("click", function () {
+          var v = list.filter(function (x) { return x.id === b.dataset.vfix; })[0];
+          var box = el.querySelector("[data-fixbox='" + v.id + "']");
+          if (box.innerHTML) { box.innerHTML = ""; return; }
+          o.sb.from("night_cast").select("id,name,is_active").eq("store_id", o.store.id).order("name").then(function (qc) {
+            var casts = (qc.data || []).filter(function (c) { return c.is_active || (v.cast_ids || []).indexOf(c.id) >= 0; });
+            var picked = (v.cast_ids || []).slice();
+            var named = picked.length > 0;
+            var backItems = named ? [] : v.items.filter(function (i) { return i.id; });
+            box.innerHTML = "<div style='border:1px solid var(--gold);border-radius:10px;padding:12px;margin-top:8px'>" +
+              "<div style='font-weight:700;margin-bottom:4px'>付け先を直す</div>" +
+              "<p style='color:var(--muted);font-size:12px;margin:0 0 8px'>金額は変わりません。変わるのは、だれの売上・バックになるかだけです。直した記録は残ります。</p>" +
+              "<div style='font-size:12.5px;color:var(--muted)'>指名キャスト（選ばなければフリー卓。だれの売上にもなりません）</div>" +
+              "<div data-chips style='display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 10px'>" +
+                casts.map(function (c) {
+                  return "<button type='button' class='chip" + (picked.indexOf(c.id) >= 0 ? " on" : "") + "' data-c='" + c.id + "'>" + esc(c.name) + "</button>";
+                }).join("") + "</div>" +
+              (backItems.length ? "<div style='font-size:12.5px;color:var(--muted)'>フリー卓：注文ごとのバック先（指名キャストを選んだ場合は使いません）</div>" +
+                "<table class='list' style='font-size:12.5px;margin:4px 0 10px'>" + backItems.map(function (i) {
+                  return "<tr><td>" + esc(i.name) + " <span style='color:var(--muted)'>" + yen(i.amount) + "</span></td><td><select data-item='" + i.id + "' data-was='" + (i.cast_id || "") + "'>" +
+                    "<option value=''>バックなし</option>" + casts.map(function (c) {
+                      return "<option value='" + c.id + "'" + (i.cast_id === c.id ? " selected" : "") + ">" + esc(c.name) + "</option>";
+                    }).join("") + "</select></td></tr>";
+                }).join("") + "</table>" : "") +
+              "<input data-note placeholder='理由（任意。例：入力まちがい／がんばったので付ける）' style='width:100%;margin-bottom:8px'>" +
+              "<div class='row' style='gap:6px;justify-content:flex-end'><button class='btn ghost' data-no style='padding:6px 12px'>やめる</button>" +
+              "<button class='btn primary' data-ok style='padding:6px 16px'>この内容で直す</button></div></div>";
+            Array.prototype.forEach.call(box.querySelectorAll("[data-c]"), function (c) {
+              c.addEventListener("click", function () {
+                var k = picked.indexOf(c.dataset.c);
+                if (k >= 0) picked.splice(k, 1); else picked.push(c.dataset.c);
+                c.classList.toggle("on", k < 0);
+              });
+            });
+            box.querySelector("[data-no]").addEventListener("click", function () { box.innerHTML = ""; });
+            box.querySelector("[data-ok]").addEventListener("click", function () {
+              var note = box.querySelector("[data-note]").value.trim() || null;
+              var same = picked.length === (v.cast_ids || []).length && picked.every(function (x) { return (v.cast_ids || []).indexOf(x) >= 0; });
+              var jobs = Promise.resolve({});
+              if (!same) jobs = o.sb.rpc("night_visit_fix_casts", { p_visit: v.id, p_casts: picked, p_note: note });
+              jobs.then(function (r1) {
+                if (r1 && r1.error) { window.alert(r1.error.message); return null; }
+                var msg = r1 && r1.data && r1.data.message;
+                if (picked.length) return msg || "直しました";
+                var sels = Array.prototype.filter.call(box.querySelectorAll("select[data-item]"), function (s) { return s.value !== s.dataset.was; });
+                var chain = Promise.resolve(msg || "直しました");
+                sels.forEach(function (s) {
+                  chain = chain.then(function (m0) {
+                    if (m0 === null) return null;
+                    return o.sb.rpc("night_item_fix_cast", { p_item: s.dataset.item, p_cast: s.value || null, p_note: note }).then(function (r2) {
+                      if (r2.error) { window.alert(r2.error.message); return null; }
+                      return m0;
+                    });
+                  });
+                });
+                return chain;
+              }).then(function (m) {
+                if (m === null) return;
+                render(el, o);
+                if (o.onChange) o.onChange({ message: m });
+              });
+            });
+          });
+        });
+      });
+
       Array.prototype.forEach.call(el.querySelectorAll("button[data-vdel]"), function (b) {
         b.addEventListener("click", function () {
           var v = list.filter(function (x) { return x.id === b.dataset.vdel; })[0];
